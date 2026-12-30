@@ -1,0 +1,42 @@
+# Entorno y Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Compilación
+build/
+dist/
+build_shots/
+release/
+
+# Datos de usuario: nunca se publican
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.log
+logs/
+.env
+*.local.json
+
+# Libros y cómics que alguien deje en la carpeta del proyecto
+*.cbz
+*.cbr
+*.cb7
+*.epub
+*.pdf
+*.zip
+*.rar
+*.7z
+
+# Editores y sistema
+.idea/
+.vscode/
+Thumbs.db
+desktop.ini
+
+.claude/
+plugins_propios/
+/tools/epubcheck-*/
+.env.*
