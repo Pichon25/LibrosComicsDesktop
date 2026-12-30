@@ -58,7 +58,10 @@ _BARE_AMP = re.compile(r"&(?!#\d+;|#x[0-9a-fA-F]+;|[A-Za-z]\w*;)")
 def parse_xml(text: str) -> ET.Element:
     if "<!ENTITY" in text[:20_000]:
         raise SourceError("El catálogo contiene entidades XML no permitidas.")
-    text = _BAD_CHARS.sub("", text.strip())
+    # El texto ya está descodificado: la codificación que declara el XML dejaría de ser cierta
+    text = re.sub(r"^<\?xml[^>]*\?>", "", _BAD_CHARS.sub("", text.strip().lstrip("\ufeff")))
+    # Muchos canales declaran ISO-8859-1 y usan rayas y comillas de Windows
+    text = re.sub("[\x80-\x9f]", lambda m: m.group().encode("latin-1").decode("cp1252", "ignore"), text)
     try:
         try:
             return ET.fromstring(text.encode("utf-8"))
@@ -84,6 +87,7 @@ class FeedSource(Source):
     search_template: str = ""            # plantilla con {searchTerms}; si falta, se lee del catálogo
     public_domain: bool = False          # todas las obras son de dominio público
     access_method = "Catálogo OPDS"
+    keep_raw = False                     # conserva el HTML de cada entrada en extra["raw"] (para sacar sus enlaces)
 
     def __init__(self, transport=None):
         super().__init__(transport)
@@ -153,12 +157,13 @@ class FeedSource(Source):
         n = next((e.text for e in root if e.tag.endswith("}totalResults")), None)
         out.total = int(n) if n and n.strip().isdigit() else None
         for e in root.findall(ATOM + "entry"):
-            links, cover, thumb, page, nav, self_link = [], None, None, None, None, None
+            links, cover, thumb, page, nav, self_link, rights = [], None, None, None, None, None, None
             for l in e.findall(ATOM + "link"):
                 rel, typ = l.get("rel", "alternate"), l.get("type", "")
                 href = urllib.parse.urljoin(base, l.get("href", ""))
                 if rel.startswith(ACQ) or rel == "enclosure":
                     size = l.get("length", "")
+                    rights = rights or l.get("{http://purl.org/dc/terms/}rights")
                     links.append((rel, href, typ, l.get("title", ""), int(size) if size.isdigit() else None))
                 elif rel.endswith("image/thumbnail") or rel == "x-stanza-cover-image-thumbnail":
                     thumb = href
@@ -196,6 +201,10 @@ class FeedSource(Source):
                            (dc("language") or "").split("-")[0].lower() or None, web_url(cover) or web_url(thumb),
                            url=web_url(page),
                            extra={"year": date[:4] if date and date[:4].isdigit() else None, "publisher": dc("publisher")})
+            isbn = next((i for i in ((x.text or "").strip() for x in e if x.tag.split("}")[-1] == "identifier") if i.lower().startswith("urn:isbn:")), None)
+            w.extra |= {k: v for k, v in (("license", rights or dc("rights")), ("isbn", isbn[9:] if isbn else None)) if v}
+            if self.keep_raw:
+                w.extra["raw"] = desc or ""
             out.works.append(self._finish(w, links))
         return out
 
@@ -224,6 +233,8 @@ class FeedSource(Source):
                 links.append(("enclosure", link, "", "", None))
             w = SourceWork(self.id, f"{base}#{v.get('guid') or link or v['title']}", html.unescape(v["title"]),
                            strip_html(v.get("description")), v.get("creator") or None, cover=web_url(cover), url=link)
+            if self.keep_raw:
+                w.extra["raw"] = f"{v.get('description', '')} {v.get('encoded', '')}"
             out.works.append(self._finish(w, links))
         return out
 

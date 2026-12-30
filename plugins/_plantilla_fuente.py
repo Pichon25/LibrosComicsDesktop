@@ -32,6 +32,11 @@ class MiFuente(Source):
     description = "Describe aquí la fuente."
     limitations = ("Explica aquí lo que no permite.",)
     terms_note = "Resume aquí sus condiciones de uso."
+    kind = "library"                        # library, store, catalog, repository, community o telegram
+    search_fields = ()                      # p. ej. ("title", "author", "isbn"): llegan en filters["fields"]
+    auth = ""                               # vacío si no necesita cuenta ni clave
+    download_terms = "Qué se puede descargar y en qué condiciones."
+    probe = "quijote"                       # búsqueda que usa «Comprobar»
     min_interval = 1.0                      # segundos entre peticiones
 
     def _work(self, d: dict) -> SourceWork:

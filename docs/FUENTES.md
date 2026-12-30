@@ -76,6 +76,30 @@ Autoriza sólo archivos cuyo origen conozcas.
 Parte de [`plugins/_plantilla_fuente.py`](../plugins/_plantilla_fuente.py). Los archivos que empiezan por `_` se
 ignoran. Un conector que falla no impide abrir la aplicación: el error aparece en *Fuentes*.
 
+Una fuente describe además cómo se la puede usar. La aplicación lo enseña en *Fuentes* y lo tiene en cuenta al buscar:
+
+| Atributo | Qué es |
+|---|---|
+| `kind` | Tipo de fuente: `library`, `store`, `catalog`, `repository`, `community` o `telegram` |
+| `search_fields` | Campos que entiende: `title`, `author`, `isbn`, `publisher`, `series`, `number`… Los recibe en `filters["fields"]` |
+| `free_text` | `False` si no admite buscar cualquier texto |
+| `has_covers` | Si ofrece portadas |
+| `auth` | Qué cuenta o clave necesita |
+| `download_terms` | En qué condiciones permite descargar |
+| `probe` | Búsqueda de prueba que usa *Comprobar* |
+| `config_fields` | Ajustes que rellena quien usa la aplicación. Los de tipo `secret` se guardan cifrados con Windows |
+
+Cada obra declara su disponibilidad en `extra["access"]`. Sólo `ACCESS_PUBLIC` y `ACCESS_OPEN` muestran el botón de
+descarga. Ante la duda usa `ACCESS_PENDING`. Un archivo puede definir `SOURCES = [...]` si contiene varias fuentes.
+
+## Fuentes descubiertas
+
+*Fuentes → Descubiertas* busca catálogos OPDS y comunidades de Lemmy, y analiza la dirección que le des. Nada de lo que
+aparece ahí se usa hasta que pulsas *Validar y activar*, que hace una consulta de prueba real. Las webs que sólo se
+pueden abrir en el navegador se guardan como enlace.
+
+La lista de webs estudiadas y el motivo de cada decisión están en [FUENTES_INVESTIGADAS.md](FUENTES_INVESTIGADAS.md).
+
 ## Qué no se admite
 
 Ninguna fuente debe eludir DRM, préstamos, inicios de sesión, muros de pago ni verificaciones contra robots. Añade

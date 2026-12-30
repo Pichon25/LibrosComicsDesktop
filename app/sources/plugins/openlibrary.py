@@ -55,6 +55,9 @@ class OpenLibrarySource(Source):
     homepage = API
     version = "1.1"
     content_types = (CT_BOOK,)
+    search_fields = ("title", "author", "isbn", "publisher", "genre", "year")
+    probe = "quijote"
+    download_terms = "Sólo libros de dominio público digitalizados."
     capabilities = (CAP_CATALOG, CAP_AUTHOR_SEARCH, CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN, CAP_LOAN, CAP_EXTERNAL)
     access_method = "API oficial de Open Library + metadatos de Internet Archive"
     limitations = ("Sólo se descargan los libros de dominio público digitalizados.",
@@ -92,11 +95,21 @@ class OpenLibrarySource(Source):
         q = query.strip()
         field = filters.get("field", "all")
         langs = filters.get("languages")
+        named = filters.get("fields") or {}
+        if named and not q:                         # búsqueda por campos: se usan los parámetros propios de la API
+            q = " ".join(named.values())
+            field = "fields"
         params = {"limit": PAGE_SIZE, "page": max(1, page), "fields": SEARCH_FIELDS}
         if not q:
             # Sin texto: libros descargables en el idioma elegido, por popularidad
             params["q"] = "ebook_access:public"
             params["sort"] = "readinglog"
+        elif field == "fields" or named:
+            params |= {{"genre": "subject", "year": "first_publish_year"}.get(k, k): v for k, v in named.items() if k != "year"}
+            if named.get("year"):
+                params["q"] = f"first_publish_year:{named['year']}"
+            if field != "fields":
+                params["q"] = f"{q} {params.get('q', '')}".strip()
         elif field == "title":
             params["title"] = q
         elif field == "author":

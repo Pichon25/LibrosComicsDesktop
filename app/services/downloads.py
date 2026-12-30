@@ -11,8 +11,10 @@ from pathlib import Path
 
 from app.core import paths
 from app.core.jobs import Cancelled, JobContext
-from app.database.models import BOOK, COMIC
+from app.database.models import BOOK, COMIC, FORMS
 from app.database.repositories import DownloadRepo
+from app.formats.archives import ArchiveError
+from app.services.filecheck import check_file
 from app.services.importer import Candidate, Importer, format_of
 from app.sources.base import CT_BOOK, BookFormat, NotDownloadable, SourceError, SourceWork
 from app.sources.registry import SourceRegistry
@@ -30,14 +32,46 @@ class DownloadManager:
         """Registra la descarga y la inicia en segundo plano."""
         if not work.downloadable:
             raise NotDownloadable("Esta obra no se puede descargar: sólo se consulta en la web oficial.")
-        e = work.extra
-        meta = {"title": work.title, "description": work.description, "author": work.author, "language": work.language,
-                "genres": work.genres, "cover": work.cover, "url": work.url, "format": vars(fmt),
-                "extra": {k: e[k] for k in ("year", "publisher", "isbn", "series", "volume", "number", "form", "people",
-                                            "content_type", "license") if e.get(k) not in (None, "", [])}}
+        meta = {**self._describe(work), "format": vars(fmt)}
         did = self.repo.add(work.source_id, work.key, work.title, fmt.label, meta)
         self.start(did, on_done)
         return did
+
+    @staticmethod
+    def _describe(work: SourceWork) -> dict:
+        e = work.extra
+        return {"title": work.title, "description": work.description, "author": work.author, "language": work.language,
+                "genres": work.genres, "cover": work.cover, "url": work.url,
+                "extra": {k: e[k] for k in ("year", "publisher", "isbn", "series", "volume", "number", "form", "people",
+                                            "content_type", "license") if e.get(k) not in (None, "", [])}}
+
+    def add_entry(self, work: SourceWork) -> int:
+        """Añade la obra a la biblioteca como ficha, sin archivo. Si luego se descarga, el archivo pasa a esta ficha."""
+        lib = self.importer
+        known = lib.works.by_source(work.source_id, work.key)
+        if known:
+            return known.id
+        m = self._metadata({"source_id": work.source_id, "work_key": work.key, "meta": self._describe(work)})
+        media = COMIC if work.extra.get("content_type", CT_BOOK) != CT_BOOK else BOOK
+        form = m.pop("form", None)
+        if form not in FORMS or FORMS[form][0] != media:
+            form = "book" if media == BOOK else "oneshot"
+        title, series = m.pop("title"), m.pop("series", None)
+        with lib.works.db.tx():
+            wid = lib.works.create(media, form, title, **{k: v for k, v in m.items() if v not in (None, "", [])})
+            if series:
+                lib.groups.set_for_work(wid, "series", [series])
+        cover = None
+        try:
+            if work.cover and Path(work.cover).is_file():
+                cover = Path(work.cover)
+            elif work.cover:
+                cover = self.registry.get(work.source_id).fetch_cover(work)
+        except (SourceError, OSError) as exc:
+            log.info("Ficha sin portada: %s", exc)
+        if cover:
+            lib.set_auto_cover(wid, cover)
+        return wid
 
     def start(self, did: int, on_done=None) -> None:
         d = self.repo.get(did)
@@ -102,6 +136,11 @@ class DownloadManager:
         self.repo.update(did, bytes=size, total=size)
         ctx.check()
         ctx.progress(0, 0, "Comprobando y añadiendo a la biblioteca…")
+        try:
+            check_file(tmp)
+        except ArchiveError:
+            tmp.unlink(missing_ok=True)            # no es lo que decía ser: no se conserva
+            raise
         media = BOOK if m["extra"].get("content_type", CT_BOOK) == CT_BOOK else COMIC
         kind = format_of(tmp)
         if kind is None:
@@ -114,6 +153,10 @@ class DownloadManager:
         except BaseException:
             final.unlink(missing_ok=True)          # archivo dañado o que no es lo que decía ser
             raise
+        saved = self.importer.works.by_source(d["source_id"], d["work_key"])
+        if saved and saved.id != wid and not saved.files:      # estaba guardada como ficha: el archivo pasa a ella
+            self.importer.works.merge(saved.id, wid)
+            wid = saved.id
         if dup:
             final.unlink(missing_ok=True)          # ya había una copia idéntica en la biblioteca
         elif not self.importer.works.get(wid).cover and m.get("cover"):

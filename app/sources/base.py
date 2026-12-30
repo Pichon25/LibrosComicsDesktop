@@ -15,6 +15,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import re
 
 
 # ------------------------------------------------------------------ errores
@@ -69,9 +70,38 @@ ACCESS_BORROW = "borrowable"      # sólo préstamo en la web oficial
 ACCESS_RESTRICTED = "restricted"  # reservado a determinados usuarios en la web oficial
 ACCESS_EXTERNAL = "external"      # se lee en la web de la fuente
 ACCESS_NONE = "none"              # sólo ficha
+ACCESS_STORE = "store"            # a la venta en una tienda
+ACCESS_PENDING = "pending"        # no se ha podido confirmar que se pueda distribuir
+ACCESS_BROKEN = "broken"          # enlace roto, retirado o inaccesible
+ACCESS_LOCAL = "local"            # ya está en la biblioteca del usuario
 ACCESS_NAMES = {ACCESS_PUBLIC: "Dominio público", ACCESS_OPEN: "Descarga directa", ACCESS_BORROW: "Préstamo",
                 ACCESS_RESTRICTED: "Acceso restringido", ACCESS_EXTERNAL: "Acceso externo",
-                ACCESS_NONE: "Solo catálogo"}
+                ACCESS_NONE: "Solo catálogo", ACCESS_STORE: "Disponible en tienda", ACCESS_PENDING: "Pendiente de verificar",
+                ACCESS_BROKEN: "No disponible", ACCESS_LOCAL: "En tu biblioteca"}
+
+# Disponibilidad que ve el usuario en el buscador: clave -> (nombre, explicación, estilo de la etiqueta)
+STATES = {
+    "free": ("Descarga gratuita autorizada", "La fuente ofrece el archivo gratis y con autorización.", "ok"),
+    "public_domain": ("Dominio público", "La obra es de dominio público según la fuente. En otros países puede ser distinto.", "ok"),
+    "open_license": ("Licencia abierta", "La obra tiene una licencia que permite distribuirla.", "ok"),
+    "limited": ("Acceso gratuito limitado", "Muestra, préstamo o acceso con condiciones, siempre en la web oficial.", "warn"),
+    "store": ("Disponible en tienda", "Hay que conseguirla en la tienda. Aquí no se descarga.", "accent"),
+    "external": ("Enlace externo", "Se consulta o se lee en la página original.", "accent"),
+    "pending": ("Pendiente de verificar", "No se ha podido confirmar que se pueda distribuir: la descarga está desactivada.", "warn"),
+    "unavailable": ("No disponible", "El enlace está roto, se ha retirado o no es accesible.", "err"),
+    "catalog": ("Solo catálogo", "Sólo hay ficha: esta fuente no ofrece la obra.", ""),
+    "local": ("En tu biblioteca", "Ya la tienes.", "ok")}
+_ACCESS_STATE = {ACCESS_PUBLIC: "public_domain", ACCESS_BORROW: "limited", ACCESS_RESTRICTED: "limited", ACCESS_EXTERNAL: "external",
+                 ACCESS_NONE: "catalog", ACCESS_STORE: "store", ACCESS_PENDING: "pending", ACCESS_BROKEN: "unavailable",
+                 ACCESS_LOCAL: "local"}
+OPEN_LICENSE = re.compile(r"(?i)creative ?commons|\bcc[ -](by|0|zero)|\bgfdl\b|gnu free|licen[cs]ia libre|^attribution\b")
+
+# Tipo de fuente
+KIND_LIBRARY, KIND_STORE, KIND_CATALOG, KIND_COMMUNITY = "library", "store", "catalog", "community"
+KIND_TELEGRAM, KIND_REPOSITORY, KIND_PLUGIN, KIND_LOCAL = "telegram", "repository", "plugin", "local"
+KINDS = {KIND_LIBRARY: "Biblioteca digital", KIND_STORE: "Catálogo comercial", KIND_CATALOG: "Catálogo bibliográfico",
+         KIND_COMMUNITY: "Foro o comunidad", KIND_TELEGRAM: "Telegram", KIND_REPOSITORY: "Repositorio público",
+         KIND_PLUGIN: "Plugin externo", KIND_LOCAL: "Biblioteca local"}
 
 # Filtro de disponibilidad de la interfaz -> capacidades que lo cumplen
 AVAILABILITY = {"download": ("Descarga directa", (CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN)),
@@ -108,6 +138,13 @@ class SourceWork:
     def downloadable(self) -> bool:
         return self.access in (ACCESS_PUBLIC, ACCESS_OPEN)
 
+    @property
+    def state(self) -> str:
+        """Disponibilidad que se muestra (clave de STATES)."""
+        if self.access == ACCESS_OPEN:
+            return "open_license" if OPEN_LICENSE.search(str(self.extra.get("license") or "")) else "free"
+        return _ACCESS_STATE.get(self.access, "catalog")
+
 
 @dataclass
 class BookFormat:
@@ -134,7 +171,7 @@ class SearchPage:
 class ConfigField:
     key: str
     label: str
-    kind: str = "text"                 # text | multi | bool
+    kind: str = "text"                 # text | multi | bool | secret (se guarda cifrado)
     default: Any = None
     choices: list[tuple[str, str]] = field(default_factory=list)
     help: str = ""
@@ -155,6 +192,13 @@ class Source(ABC):
     terms_note: str = ""                # condiciones de uso respetadas
     version: str = "1.0"
     api_version: int = 1
+    kind: str = KIND_LIBRARY            # tipo de fuente (KINDS)
+    search_fields: tuple[str, ...] = () # campos que busca la propia fuente: title, author, isbn, publisher, genre, year, series, number
+    free_text: bool = True              # admite buscar cualquier texto (no sólo los campos anteriores)
+    has_covers: bool = True
+    auth: str = ""                      # qué credencial necesita, si necesita alguna
+    download_terms: str = ""            # en qué condiciones se descarga
+    probe: str = ""                     # búsqueda con la que se comprueba que sigue funcionando
     config_fields: tuple[ConfigField, ...] = ()
     min_interval: float = 0.4           # segundos entre peticiones
 
@@ -188,7 +232,11 @@ class Source(ABC):
     # --- catálogo
     @abstractmethod
     def search_page(self, query: str = "", page: int = 1, filters: dict | None = None) -> SearchPage:
-        """Búsqueda paginada. ``filters``: languages (lista) y field («author»). Sin texto, obras destacadas."""
+        """Búsqueda paginada. Sin texto, obras destacadas.
+
+        ``filters``: ``languages`` (lista), ``field`` («author») y ``fields``, con los campos de ``search_fields`` que
+        haya rellenado el usuario. Los que la fuente no declara los resuelve la aplicación (app/sources/query.py).
+        """
 
     @abstractmethod
     def get_work(self, key: str) -> SourceWork:

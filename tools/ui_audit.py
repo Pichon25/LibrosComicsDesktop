@@ -153,9 +153,12 @@ def main(out: Path, themes, sizes, shots: bool = True) -> int:
 
         def works(self):
             base = [("Fábulas del monte", "public"), ("Crónica de un naufragio imaginario", "open"), ("El sastre y la luna", "borrowable"),
-                    ("Aventuras de Tobías", "external"), ("Atlas de lugares que no existen", "none"), ("Cuentos de la vía", "public")]
-            return [SourceWork("demo", str(i), t, "Descripción de ejemplo de una obra inventada.", "Autoría de muestra", language="es",
-                               url="https://example.org", extra={"access": a, "year": 1900 + i, "content_type": "book"}) for i, (t, a) in enumerate(base)]
+                    ("Aventuras de Tobías", "external"), ("Atlas de lugares que no existen", "store"), ("Cuentos de la vía", "pending")]
+            text = "Descripción de ejemplo de una obra inventada, con la longitud suficiente para ocupar las dos líneas que reserva la lista y comprobar el recorte. " * 2
+            out = [SourceWork("demo", str(i), t, text, "Autoría de muestra", language="es", url="https://example.org",
+                              extra={"access": a, "year": 1900 + i, "content_type": "book", "license": "CC BY-SA" if a == "open" else None}) for i, (t, a) in enumerate(base)]
+            return [*out, SourceWork("demo", "6", "¿Dónde puedo leer las fábulas del monte?", "Un comentario de ejemplo en un foro.", "Alguien", url="https://example.org/foro", extra={
+                "access": "pending", "post": True, "community": "Foro de muestra", "date": "2026-01-02", "links": ["https://example.org/libro-de-ejemplo", "https://tienda.example.org/x"]})]
 
         def search_page(self, query="", page=1, filters=None):
             return SearchPage(self.works())
@@ -173,6 +176,13 @@ def main(out: Path, themes, sizes, shots: bool = True) -> int:
     home = Path(os.environ["LIBROSCOMICS_HOME"])
     ids = demo.fill(ctx, home / "muestras")
     ctx.registry.register(Offline())
+    from app.services.discovery import Found
+    from app.services.links import LinkChecker, LinkReport
+    ctx.links = LinkChecker()
+    ctx.links.check = lambda u: LinkReport(u, "gone", "La página ya no existe (404).") if "tienda" in u else LinkReport(u, "ok", "Responde", u)
+    ctx.discovery.add([Found("https://catalogo.example.org/opds", "Catálogo de ejemplo", "repository", "opds", "Registro de catálogos OPDS (Thorium)", "Acceso abierto."),
+                       Found("https://foro.example.org/c/libros", "Libros y lectores", "community", "lemmy", "Buscador de comunidades de Lemmy", "1200 miembros."),
+                       Found("https://web.example.org/", "Una web de lectura", "repository", "web", "Añadida por ti", "No ofrece ningún catálogo.")])
     apply_theme(themes[0])
     ui = Ui(ctx)
     w = MainWindow(ui)
@@ -186,16 +196,20 @@ def main(out: Path, themes, sizes, shots: bool = True) -> int:
 
     P = w.pages
 
-    def explore(panel=False):
+    def explore(panel=None, view="list", advanced=False):
         ex = P["explore"]
+        ex.view.set_current(view)
+        ex._view(view)
+        ex.adv_btn.setChecked(advanced)
+        ex._toggle_advanced()
         ex.loaded = True
         w.show_page("explore")
         ex.source.setCurrentIndex(ex.source.findData("demo"))
         ex.search()
         pump(400)
-        if panel:
-            ex.show_item(0)
-            pump(200)
+        if panel is not None:
+            ex.show_item(panel)
+            pump(300)
 
     def library(view="grid", panel=False, filters=True):
         w.panel.hide_panel()
@@ -231,7 +245,9 @@ def main(out: Path, themes, sizes, shots: bool = True) -> int:
 
     screens = {"inicio": lambda: (w.panel.hide_panel(), w.show_page("home")), "biblioteca": library,
                "biblioteca_lista": lambda: library("list"), "ficha": lambda: library(panel=True), "explorar": explore,
-               "explorar_ficha": lambda: explore(True), "fuentes": lambda: w.show_page("sources"), "colecciones": collections,
+               "explorar_ficha": lambda: explore(0), "explorar_foro": lambda: explore(6), "explorar_portadas": lambda: explore(view="grid"),
+               "explorar_campos": lambda: explore(advanced=True), "fuentes": lambda: w.show_page("sources:installed"),
+               "fuentes_descubiertas": lambda: w.show_page("sources:found"), "fuentes_investigadas": lambda: w.show_page("sources:directory"), "colecciones": collections,
                "coleccion": collection, "descargas": lambda: w.show_page("downloads"), "lectores": lambda: readers(0),
                "lectores_preferencias": lambda: readers(3), "optimizador": lambda: optimizer(0),
                "optimizador_ajustes": lambda: optimizer(1), "exportaciones": exports, "configuracion": lambda: w.show_page("settings")}
@@ -264,6 +280,7 @@ def main(out: Path, themes, sizes, shots: bool = True) -> int:
         yield "agrupar", PickGroupDialog(ui, parent=w)
         yield "fuente_nueva", AddSourceDialog(ui, None, w)
         yield "fuente_configurar", ConfigDialog(ui, ctx.registry.get("wikisource"), w)
+        yield "fuente_clave", ConfigDialog(ui, ctx.registry.get("googlebooks"), w)
         yield "grupo", EditGroupDialog(ui, ctx.groups.get(ids["coleccion"]), w)
         yield "elegir_obras", PickWorksDialog(ui, set(), w)
         yield "reordenar", ReorderDialog(ctx.works.in_group(ids["saga"]), w)

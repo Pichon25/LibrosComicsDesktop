@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+import re
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer, Signal
@@ -17,8 +18,18 @@ from ui.components.icons import icon, pixmap, set_icon, set_pixmap
 from ui.styles.theme import C
 
 
+_ENTITY = re.compile(r"&(?:#x?[0-9a-fA-F]+|[a-z]+);")
+
+
+def set_text(lb: QLabel, text: str) -> None:
+    """Texto que puede venir de ``html.escape``. Qt sólo reconoce el HTML por sus etiquetas: «&#x27;» suelto lo mostraría tal cual."""
+    lb.setTextFormat(Qt.RichText if _ENTITY.search(text) else Qt.AutoText)
+    lb.setText(text)
+
+
 def label(text: str = "", obj: str | None = None, wrap: bool = False) -> QLabel:
-    lb = QLabel(text)
+    lb = QLabel()
+    set_text(lb, text)
     if obj:
         lb.setObjectName(obj)
     lb.setWordWrap(wrap)
@@ -491,7 +502,10 @@ class Banner(QFrame):
         lay.addWidget(self.text, 1)
 
     def set_text(self, t: str) -> None:
-        self.text.setText(t)
+        if self.text.textFormat() == Qt.PlainText:
+            self.text.setText(t)
+        else:
+            set_text(self.text, t)
 
 
 def status_badge(text: str, kind: str = "") -> QLabel:

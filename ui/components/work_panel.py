@@ -103,7 +103,12 @@ class WorkPanel(QFrame):
         fav.setChecked(w.favorite)
         row.addWidget(fav)
         lay.addLayout(row)
-        if not readable:
+        if not w.files:
+            lay.addWidget(label("Es sólo una ficha: no hay ningún archivo. Consíguela en su página y añade el archivo en Editar → Archivos.",
+                                "Muted", wrap=True))
+            if (w.source_url or "").startswith("http"):
+                lay.addWidget(button("Abrir la página original", "external", None, lambda: QDesktopServices.openUrl(QUrl(w.source_url))))
+        elif not readable:
             lay.addWidget(label("No se encuentra el archivo. Puedes volver a enlazarlo en Editar → Archivos.", "WarnText", wrap=True))
 
         st = QHBoxLayout()

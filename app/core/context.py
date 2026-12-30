@@ -17,6 +17,9 @@ from app.services.downloads import DownloadManager
 from app.services.exporter import ExportService
 from app.services.importer import Importer
 from app.services.library import LibraryService
+from app.services.discovery import Discovery
+from app.services.links import LinkChecker
+from app.sources.local import LocalLibrary
 from app.sources.registry import SourceRegistry
 from app.utils.pages import close_archives
 
@@ -24,7 +27,7 @@ log = logging.getLogger(__name__)
 DEFAULTS = {
     "theme": "dark", "library_view": "grid", "library_sort": "title", "library_by": "series", "import_copy": False,
     "library_dir": "", "export_dir": "", "max_workers": 2, "max_downloads": 2, "image_workers": 3,
-    "net_timeout": 25, "net_retries": 2, "cache_mb": 4096, "trusted_plugins": [],
+    "net_timeout": 25, "net_retries": 2, "max_download_mb": 2048, "explore_view": "list", "cache_mb": 4096, "trusted_plugins": [],
     # Lector de cómics
     "comic_mode": "single", "comic_fit": "screen", "comic_cover_alone": True, "comic_thumbs": False,
     # Lector de libros
@@ -49,13 +52,16 @@ class AppContext:
                                       lambda: int(self.settings.get("image_workers")))
         self.registry = SourceRegistry(self.source_state, self.settings)
         self.registry.load_builtin()
+        self.registry.register(LocalLibrary(self.works))
         self.registry.load_plugins(paths.USER_PLUGINS_DIR)
         self.registry.load_user_sources()
         self.apply_network()
         self.downloads = DownloadManager(self.downloads_repo, self.registry, self.importer, self.tasks)
+        self.links = LinkChecker()
+        self.discovery = Discovery(self.db, self.registry, self.source_state)
 
     def apply_network(self) -> None:
-        self.registry.set_network(self.settings.get("net_timeout"), self.settings.get("net_retries"))
+        self.registry.set_network(self.settings.get("net_timeout"), self.settings.get("net_retries"), self.settings.get("max_download_mb"))
 
     def set_library_dir(self, folder: str | Path) -> None:
         """Cambia dónde se guardan los archivos nuevos. Los que ya existen se quedan donde están."""
@@ -87,5 +93,6 @@ class AppContext:
         self.tasks.download_pool.waitForDone(5000)
         for s in self.registry.all():
             s.close()
+        self.discovery.close()
         close_archives()
         self.db.close()

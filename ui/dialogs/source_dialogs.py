@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QVBoxLayout)
 
+from app.core.secrets import SecretError
 from app.sources.base import CONTENT_TYPES, LANGUAGE_NAMES
 from app.sources.declarative import LICENSES, TYPES, build_source, load_spec, validate
 from ui.components.bg import run_bg
@@ -15,7 +16,7 @@ from ui.components.widgets import Banner, button, error, label
 HINTS = {"opds": "Dirección del catálogo OPDS (1.x o 2.0). Lo ofrecen bibliotecas digitales y servidores como Calibre o Kavita.",
          "feed": "Dirección de un canal RSS o Atom que publique libros o cómics.",
          "index": "Un índice propio en JSON o YAML, o un ZIP de metadatos: en la web o en tu equipo. Consulta docs/FUENTES.md.",
-         "folder": "Una carpeta de tu equipo (o de red). Sus archivos aparecen en Explorar sin importarlos."}
+         "folder": "Una carpeta de tu equipo (o de red). Sus archivos aparecen en el Buscador global sin importarlos."}
 
 
 class ConfigDialog(QDialog):
@@ -45,7 +46,11 @@ class ConfigDialog(QDialog):
                 f.addRow(c.label, w)
             else:
                 w = QLineEdit(str(v or ""))
+                if c.kind == "secret":
+                    w.setEchoMode(QLineEdit.Password)
                 f.addRow(c.label + (" (obligatorio)" if c.required else ""), w)
+            if c.kind == "secret":
+                f.addRow(label("Se guarda cifrada en este equipo.", "Faint"))
             if c.help:
                 f.addRow(label(c.help, "Faint", wrap=True))
             self.inputs[c.key] = (c, w)
@@ -69,7 +74,11 @@ class ConfigDialog(QDialog):
         if missing:
             error(self, "Falta un dato", f"Rellena: {', '.join(missing)}.")
             return
-        self.ui.ctx.registry.save_config(self.source.id, v)
+        try:
+            self.ui.ctx.registry.save_config(self.source.id, v)
+        except SecretError as exc:
+            error(self, "No se pudo guardar la clave", str(exc))
+            return
         self.accept()
 
 

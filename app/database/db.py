@@ -134,7 +134,19 @@ CREATE TABLE outputs (
 CREATE TABLE profiles (name TEXT PRIMARY KEY, params TEXT NOT NULL);
 """
 
-MIGRATIONS: list[str] = [V1]
+V2 = """
+-- Páginas, catálogos y comunidades encontrados por la aplicación. No se consultan hasta que el usuario los valida.
+CREATE TABLE discovered (
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL UNIQUE, name TEXT NOT NULL, kind TEXT NOT NULL,
+    method TEXT NOT NULL, origin TEXT NOT NULL, note TEXT,
+    spec TEXT, languages TEXT NOT NULL DEFAULT '[]',
+    state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'active', 'external', 'rejected')),
+    result TEXT, source_id TEXT, found_at REAL NOT NULL, checked_at REAL
+);
+"""
+
+MIGRATIONS: list[str] = [V1, V2]
 
 
 class Database:

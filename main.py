@@ -49,7 +49,7 @@ def selftest(out: str | None) -> int:
 
     def sources():
         reg = st["ctx"].registry
-        if reg.load_errors or len(reg.all()) < 9:
+        if reg.load_errors or len(reg.all()) < 25:
             raise RuntimeError("; ".join(reg.load_errors) or "faltan conectores")
         return ", ".join(s.id for s in reg.all())
 

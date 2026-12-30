@@ -13,7 +13,7 @@ from pathlib import Path
 
 APP_NAME = "LibrosComicsDesktop"
 DISPLAY_NAME = "Libros & Cómics Desktop"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 DB_NAME = "biblioteca.db"
 
 

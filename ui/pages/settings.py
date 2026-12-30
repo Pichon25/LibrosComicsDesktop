@@ -6,13 +6,15 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QFormLayout, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QSpinBox, QVBoxLayout, QWidget
 
 from app.core import paths
 from app.formats.archives import support_status
+from app.sources.base import KINDS
+from app.sources.registry import STATUS_NAMES
 from app.utils.files import dir_size, human_size
 from ui.components.bg import run_bg
-from ui.components.widgets import Card, PageHeader, button, confirm, error, info, label, open_folder
+from ui.components.widgets import Card, PageHeader, button, clear_layout, confirm, error, info, label, open_folder
 from ui.styles.manager import apply_theme, current_theme
 from ui.styles.theme import PAGE_MARGINS
 
@@ -57,6 +59,21 @@ class SettingsPage(QScrollArea):
         self._spin(f, "Tiempo de espera", "net_timeout", 5, 120, " s", lambda _v: self.ctx.apply_network())
         self._spin(f, "Reintentos", "net_retries", 0, 5, "", lambda _v: self.ctx.apply_network())
         self._spin(f, "Caché de extracción", "cache_mb", 256, 50000, " MB")
+
+        self._spin(f, "Tamaño máximo por descarga", "max_download_mb", 0, 20000, " MB", lambda _v: self.ctx.apply_network(), "Sin límite")
+
+        self.src_card = Card()
+        self.src_card.lay.addWidget(label("Fuentes de búsqueda", "H2"))
+        self.src_card.lay.addWidget(label("Las que consulta el Buscador global. En Fuentes tienes el detalle de cada una y las que se han descubierto.", "Muted", wrap=True))
+        self.src_grid = QGridLayout()
+        self.src_grid.setHorizontalSpacing(16)
+        self.src_card.lay.addLayout(self.src_grid)
+        row = QHBoxLayout()
+        row.addWidget(button("Ver todas las fuentes", "globe", None, lambda: ui.navigate.emit("sources:installed")))
+        row.addStretch()
+        self.src_card.lay.addLayout(row)
+        lay.addWidget(self.src_card)
+        ui.sourcesChanged.connect(lambda: self._sources() if self.isVisible() else None)
 
         f = self._card(lay, "Compatibilidad")
         tools = support_status()
@@ -106,8 +123,30 @@ class SettingsPage(QScrollArea):
         lay.addWidget(c)
         return f
 
-    def _spin(self, f, name, key, lo, hi, suffix="", apply=None):
+    def _sources(self):
+        """Interruptor, estado y configuración de cada fuente."""
+        clear_layout(self.src_grid)
+        reg = self.ctx.registry
+        for i, s in enumerate(sorted(reg.all(), key=lambda s: (list(KINDS).index(reg.kind_of(s.id)), s.name.casefold()))):
+            on = QCheckBox(s.name.replace("&", "&&"))
+            on.setChecked(reg.is_enabled(s.id))
+            on.clicked.connect(lambda v, sid=s.id: (reg.set_enabled(sid, v), self.ui.sourcesChanged.emit()))
+            st = reg.status(s.id)
+            self.src_grid.addWidget(on, i, 0)
+            self.src_grid.addWidget(label(KINDS[reg.kind_of(s.id)], "Faint"), i, 1)
+            self.src_grid.addWidget(label(STATUS_NAMES[st], "WarnText" if st in ("needs_config", "error", "connection", "blocked", "rate_limited") else "Muted"), i, 2)
+            if s.config_fields:
+                self.src_grid.addWidget(button("Configurar…", "settings", "Ghost", lambda _c=False, s=s: self._configure(s)), i, 3)
+        self.src_grid.setColumnStretch(2, 1)
+
+    def _configure(self, s):
+        from ui.dialogs.source_dialogs import ConfigDialog
+        if ConfigDialog(self.ui, s, self).exec():
+            self.ui.sourcesChanged.emit()
+
+    def _spin(self, f, name, key, lo, hi, suffix="", apply=None, zero=""):
         s = QSpinBox()
+        s.setSpecialValueText(zero)
         s.setRange(lo, hi)
         s.setSuffix(suffix)
         s.setValue(int(self.ui.get(key)))
@@ -117,6 +156,7 @@ class SettingsPage(QScrollArea):
         f.addRow(name, s)
 
     def on_show(self):
+        self._sources()
         self.theme.setCurrentIndex(self.theme.findData(current_theme()))
         n = len(self.ctx.library.missing())
         self.missing.setText(f"{n} archivo(s) no se encuentran donde estaban." if n else "Todos los archivos están en su sitio.")

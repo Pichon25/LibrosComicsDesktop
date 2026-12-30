@@ -12,9 +12,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from app.sources.base import (AVAILABILITY, CAP_AUTHOR_SEARCH, CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN, CT_BOOK, Source,
-                              SourceBlocked, SourceError, SourceHttpError, SourceUnavailable, SourceWork)
+from app.core import secrets
+from app.sources.base import (AVAILABILITY, CAP_AUTHOR_SEARCH, CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN, CT_BOOK, KIND_COMMUNITY, KIND_LOCAL,
+                              KIND_PLUGIN, KIND_TELEGRAM, Source, SourceBlocked, SourceEmpty, SourceError, SourceHttpError,
+                              SourceUnavailable, SourceWork)
 from app.sources.declarative import build_source, load_spec
+from app.sources.query import SearchQuery, same_person
 from app.utils.text import sort_title
 
 log = logging.getLogger(__name__)
@@ -69,11 +72,6 @@ def source_language_groups(src) -> list[str]:
     return groups
 
 
-def _norm_author(a: str | None) -> set[str]:
-    import re
-    return {w for w in re.findall(r"[a-záéíóúüñ]{3,}", (a or "").lower())}
-
-
 def same_work(a: SourceWork, b: SourceWork) -> bool:
     """Misma obra en dos fuentes: mismo título normalizado, misma familia (libro/cómic) y autores compatibles."""
     if sort_title(a.title) != sort_title(b.title):
@@ -81,8 +79,7 @@ def same_work(a: SourceWork, b: SourceWork) -> bool:
     ta, tb = a.extra.get("content_type"), b.extra.get("content_type")
     if ta and tb and (ta == CT_BOOK) != (tb == CT_BOOK):
         return False
-    aa, ab = _norm_author(a.author), _norm_author(b.author)
-    return not aa or not ab or bool(aa & ab)
+    return same_person(a.author or "", b.author or "")
 
 
 @dataclass
@@ -103,6 +100,10 @@ def merge_results(groups: list[list[SourceWork]]) -> list[SourceWork]:
     título normalizado se agrupan: la primera queda como principal y las demás se guardan en
     ``extra["alternatives"]`` para poder elegir la fuente en la ficha.
     """
+    for items in groups:
+        for m in items:                      # la lista se vuelve a unir cada vez que responde una fuente
+            m.extra.pop("alternatives", None)
+            m.extra.pop("possible_matches", None)
     out: list[SourceWork] = []
     by_title: dict[str, list[SourceWork]] = {}
     seen: set[tuple[str, str]] = set()
@@ -112,6 +113,9 @@ def merge_results(groups: list[list[SourceWork]]) -> list[SourceWork]:
                 continue
             seen.add((m.source_id, m.key))
             t = sort_title(m.title)
+            if m.extra.get("post"):              # una publicación de un foro no es una edición de la obra
+                out.append(m)
+                continue
             mains = by_title.setdefault(t, [])
             merged = False
             for main in mains:
@@ -156,12 +160,27 @@ class SourceRegistry:
         self.origins[source.id] = origin
         if self.state_repo is not None:
             st = self.state_repo.get(source.id)
-            source.configure(st.get("config") or {})
+            source.configure(self._open_config(source, st.get("config") or {}))
             if st.get("last_error"):
                 self._health[source.id] = (st["last_error"], st.get("checked_at") or 0)
                 if st.get("status") in STATUS_NAMES:
                     self._kind[source.id] = st["status"]
         log.info("Fuente registrada: %s (%s)", source.name, source.id)
+
+    @staticmethod
+    def _secret_keys(source: Source) -> set[str]:
+        return {f.key for f in source.config_fields if f.kind == "secret"}
+
+    def _open_config(self, source: Source, stored: dict) -> dict:
+        keys = self._secret_keys(source)
+        return {k: secrets.reveal(v) if k in keys else v for k, v in stored.items()}
+
+    def kind_of(self, source_id: str) -> str:
+        """Tipo de la fuente. Las que no vienen con la aplicación son plugins, salvo que declaren otro tipo."""
+        s = self.get(source_id)
+        if s is None:
+            return KIND_PLUGIN
+        return KIND_PLUGIN if self.origins.get(source_id) != "incluido" and s.kind == Source.kind else s.kind
 
     def get(self, source_id: str) -> Source | None:
         return self._sources.get(source_id)
@@ -170,11 +189,13 @@ class SourceRegistry:
         return list(self._sources.values())
 
     def select(self, only_enabled: bool = False, content_type: str | None = None, language: str | None = None,
-               availability: str | None = None, text: str = "") -> list[Source]:
+               availability: str | None = None, text: str = "", kind: str | None = None) -> list[Source]:
         """Fuentes que cumplen todos los filtros. ``language`` es un grupo de LANGUAGE_GROUPS."""
         out = []
         for s in self._sources.values():
             if only_enabled and not self.is_enabled(s.id):
+                continue
+            if kind and self.kind_of(s.id) != kind and not (kind == KIND_PLUGIN and self.origins.get(s.id) != "incluido"):
                 continue
             if content_type and content_type not in s.content_types:
                 continue
@@ -197,9 +218,9 @@ class SourceRegistry:
         for name in BUILTIN:
             try:
                 mod = importlib.import_module(f"app.sources.plugins.{name}")
-                src = getattr(mod, "SOURCE", None)
-                if src is not None:
-                    self.register(src)
+                for src in getattr(mod, "SOURCES", None) or [getattr(mod, "SOURCE", None)]:
+                    if src is not None:
+                        self.register(src)
             except Exception as exc:  # noqa: BLE001
                 self.load_errors.append(f"{name}: {exc}")
                 log.exception("No se pudo cargar el conector incluido %s", name)
@@ -314,7 +335,8 @@ class SourceRegistry:
             return
         s.configure(config)
         if self.state_repo is not None:
-            self.state_repo.save(s.id, s.name, config=s.config)
+            keys = self._secret_keys(s)
+            self.state_repo.save(s.id, s.name, config={k: secrets.protect(v) if k in keys and v else v for k, v in s.config.items()})
 
     def status(self, source_id: str) -> str:
         s = self.get(source_id)
@@ -327,7 +349,7 @@ class SourceRegistry:
         err, _t = self._health.get(source_id, (None, 0))
         if err:
             return self._kind.get(source_id, STATUS_ERROR)
-        if not {CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN} & set(s.capabilities):
+        if s.kind != KIND_LOCAL and not {CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN} & set(s.capabilities):
             return STATUS_LIMITED
         return STATUS_AVAILABLE
 
@@ -354,9 +376,10 @@ class SourceRegistry:
             except Exception:  # noqa: BLE001
                 log.exception("No se pudo guardar el estado de la fuente")
 
-    def set_network(self, timeout: float, retries: int) -> None:
+    def set_network(self, timeout: float, retries: int, max_mb: int = 0) -> None:
         for s in self._sources.values():
             s.set_network(timeout, retries)
+            s.http.max_bytes = int(max_mb) * 1024**2
 
     def usable(self, source_id: str) -> bool:
         return self.status(source_id) not in (STATUS_DISABLED, STATUS_NEEDS_CONFIG)
@@ -378,27 +401,51 @@ class SourceRegistry:
         self.report(source_id, None)
         return res
 
-    def check(self, source_id: str) -> tuple[bool, str]:
-        """Comprueba la conexión real con una fuente haciendo una búsqueda mínima."""
+    def check(self, source_id: str, links=None) -> tuple[bool, str]:
+        """Prueba una fuente de verdad: busca, revisa que los datos tengan sentido y sigue un enlace de muestra.
+
+        Una respuesta correcta pero vacía, o con fichas sin título, suele indicar que el servicio cambió su estructura.
+        ``links`` es un LinkChecker; sin él no se comprueban enlaces.
+        """
         s = self.get(source_id)
         if s is None:
             return False, "Fuente desconocida"
         t0 = time.monotonic()
+        self._clear_cache(s)
         try:
-            res = self.search_one(source_id, "", 1)
+            res = self.search_one(source_id, s.probe, 1)
+            if not res.items and s.kind not in (KIND_LOCAL, KIND_TELEGRAM, KIND_COMMUNITY, KIND_PLUGIN) and self.origins.get(source_id) == "incluido":
+                raise SourceEmpty("Responde, pero sin resultados: puede haber cambiado su estructura.")
+            if any(not w.title or not w.key for w in res.items):
+                raise SourceEmpty("Devuelve fichas incompletas: puede haber cambiado su estructura.")
         except SourceError as exc:
+            self.report(source_id, str(exc), exc)
             return False, f"{STATUS_NAMES.get(self.status(source_id), 'Error')}: {exc}"
-        return True, (f"{STATUS_NAMES.get(self.status(source_id))} · responde en {time.monotonic() - t0:.1f} s "
-                      f"({len(res.items)} resultados de muestra)")
+        secs, note = time.monotonic() - t0, ""
+        sample = next((w for w in res.items if (w.url or "").startswith("http")), None) if links is not None and s.kind != KIND_LOCAL else None
+        if sample is not None:
+            rep = links.check(sample.url)
+            note = " · enlaces correctos" if rep.status == "ok" else " · sus enlaces se abren en el navegador" if rep.status == "blocked" else \
+                f" · enlace de muestra: {rep.detail}"
+            if rep.status in ("gone", "dangerous"):
+                self.report(source_id, f"Enlace roto en los resultados: {rep.detail}", SourceEmpty(rep.detail))
+                return False, f"Con errores: {rep.detail}"
+        return True, f"{STATUS_NAMES.get(self.status(source_id))} · responde en {secs:.1f} s ({len(res.items)} resultados de muestra){note}"
+
+    @staticmethod
+    def _clear_cache(s: Source) -> None:
+        if hasattr(s.http, "clear_cache"):
+            s.http.clear_cache()
 
     def global_search(self, query: str, source_ids: list[str] | None = None, page: int = 1,
                       timeout: float = 45.0, filters: dict | None = None,
                       on_partial: Callable[[str, list[SourceWork] | None, str | None], None] | None = None,
-                      cancel: threading.Event | None = None) -> GlobalSearchResult:
+                      cancel: threading.Event | None = None, sq: SearchQuery | None = None) -> GlobalSearchResult:
         """Busca en varias fuentes a la vez. Una fuente lenta, bloqueada o con errores no detiene al resto.
 
         ``on_partial(id, items, error)`` se llama en cuanto responde cada fuente (resultados progresivos).
         ``cancel`` permite abandonar la búsqueda: las fuentes pendientes se descartan.
+        ``sq`` es una búsqueda por campos: a cada fuente se le pide lo que sabe buscar y el resto se comprueba aquí.
         Con ``filters['content_types']`` o ``filters['languages']`` sólo se consultan las fuentes compatibles.
         """
         t0 = time.monotonic()
@@ -406,7 +453,7 @@ class SourceRegistry:
         types = filters.get("content_types") or None
         ids = source_ids or [s.id for s in self.all()]
         res = GlobalSearchResult(query)
-        runnable = []
+        runnable, plans = [], {}
         for sid in ids:
             src = self.get(sid)
             if src is None:
@@ -423,11 +470,16 @@ class SourceRegistry:
             elif st == STATUS_NEEDS_CONFIG:
                 res.errors[sid] = "Pendiente de configuración"
             else:
+                text, own, why = sq.plan(src) if sq else (query, {}, None)
+                if why:
+                    res.skipped[sid] = why
+                    continue
+                plans[sid] = (text, {**filters, **own})
                 runnable.append(sid)
         groups: dict[str, list[SourceWork]] = {}
         if runnable:
-            ex = ThreadPoolExecutor(max_workers=min(6, len(runnable)))
-            futs = {ex.submit(self.search_one, sid, query, page, filters): sid for sid in runnable}
+            ex = ThreadPoolExecutor(max_workers=min(10, len(runnable)))
+            futs = {ex.submit(self.search_one, sid, plans[sid][0], page, plans[sid][1]): sid for sid in runnable}
             pending = set(futs)
             deadline = time.monotonic() + timeout
             while pending:
@@ -441,11 +493,12 @@ class SourceRegistry:
                     sid = futs[f]
                     try:
                         sp = f.result()
-                        groups[sid] = sp.items
-                        res.counts[sid] = len(sp.items)
+                        items = [w for w in sp.items if sq.matches(w, self.get(sid).kind)] if sq else sp.items
+                        groups[sid] = items
+                        res.counts[sid] = len(items)
                         res.has_next[sid] = sp.has_next
                         if on_partial:
-                            on_partial(sid, sp.items, None)
+                            on_partial(sid, items, None)
                     except Exception as exc:  # noqa: BLE001
                         res.errors[sid] = str(exc)
                         if on_partial:

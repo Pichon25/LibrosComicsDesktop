@@ -26,7 +26,10 @@ class GridItem:
     badge: str = ""
     tooltip: str = ""
     corner: str = ""          # etiqueta inferior sobre la portada (p. ej. fuente de origen)
-    badge_kind: str = "accent"  # accent | ok | muted
+    badge_kind: str = "accent"  # accent | ok | warn | muted
+    text: str = ""            # descripción, sólo en la vista de lista
+    note: str = ""            # texto junto a la fuente, sólo en la vista de lista
+    result: bool = False      # resultado del buscador: en la lista, fila alta con descripción y disponibilidad
     kind: str = ""            # tipo de obra para la portada generada cuando no hay portada (Libro, Tomo, Integral…)
 
 
@@ -79,6 +82,7 @@ def load_cover(path: str | None, w: int, h: int, dpr: float) -> QPixmap | None:
 
 
 LIST_ROW_H, LIST_COVER_W, LIST_COVER_H = 76, 46, 66
+RESULT_ROW_H, RESULT_COVER_W, RESULT_COVER_H = 122, 72, 104
 
 
 class CoverDelegate(QStyledItemDelegate):
@@ -90,7 +94,8 @@ class CoverDelegate(QStyledItemDelegate):
         if self.list_mode:
             view = self.parent()
             w = view.viewport().width() - 4 if view is not None else 600
-            return QSize(max(300, w), LIST_ROW_H)
+            it = index.data(Qt.UserRole)
+            return QSize(max(300, w), RESULT_ROW_H if it is not None and it.result else LIST_ROW_H)
         return QSize(CARD_W + 16, CARD_H + 10)
 
     def _paint_row(self, p: QPainter, option, it: "GridItem"):
@@ -152,13 +157,80 @@ class CoverDelegate(QStyledItemDelegate):
         p.drawText(QRectF(bar.right() + 8, bar.top() - 8, 56, 20), Qt.AlignRight | Qt.AlignVCenter,
                    f"{it.progress * 100:.0f} %")
 
+    def _paint_result(self, p: QPainter, option, it: "GridItem"):
+        """Resultado del buscador: portada, título, autoría, descripción en dos líneas, fuente y disponibilidad."""
+        r = option.rect.adjusted(4, 3, -4, -3)
+        selected = bool(option.state & QStyle.State_Selected)
+        if selected or option.state & QStyle.State_MouseOver:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(C["accent_soft"] if selected else C["surface2"]))
+            p.drawRoundedRect(QRectF(r), 10, 10)
+        cover = QRectF(r.left() + 10, r.top() + (r.height() - RESULT_COVER_H) / 2, RESULT_COVER_W, RESULT_COVER_H)
+        path = QPainterPath()
+        path.addRoundedRect(cover, 6, 6)
+        p.save()
+        p.setClipPath(path)
+        dpr = p.device().devicePixelRatioF() if p.device() else 1.0
+        pm = load_cover(it.cover, RESULT_COVER_W, RESULT_COVER_H, dpr)
+        if pm:
+            sx, sy = (pm.width() / dpr - RESULT_COVER_W) / 2, (pm.height() / dpr - RESULT_COVER_H) / 2
+            p.drawPixmap(cover.toRect(), pm, QRect(int(sx * dpr), int(sy * dpr), int(RESULT_COVER_W * dpr), int(RESULT_COVER_H * dpr)))
+        else:
+            paint_generated_cover(p, cover, it.title, "")
+        p.restore()
+
+        def font(size: float, bold: bool = False):
+            f = QFont(option.font)
+            f.setPointSizeF(size)
+            f.setWeight(QFont.DemiBold if bold else QFont.Normal)
+            p.setFont(f)
+            return p.fontMetrics()
+
+        x, right = cover.right() + 16, r.right() - 14
+        fm = font(8.5, True)
+        bw = fm.horizontalAdvance(it.badge) + 18
+        badge = QRectF(right - bw, r.top() + 11, bw, 22)
+        color = QColor({"ok": C["ok"], "accent": C["accent"], "warn": C["warn"]}.get(it.badge_kind, C["muted"]))
+        p.setPen(QPen(color, 1))
+        p.setBrush(Qt.NoBrush)
+        p.drawRoundedRect(badge.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+        p.drawText(badge, Qt.AlignCenter, it.badge)
+        w = max(80.0, badge.left() - x - 14)
+        fm = font(10.5, True)
+        p.setPen(QColor(C["text"]))
+        p.drawText(QRectF(x, r.top() + 10, w, 24), Qt.AlignLeft | Qt.AlignVCenter, fm.elidedText(it.title, Qt.ElideRight, int(w)))
+        fm, w = font(8.5), right - x
+        p.setPen(QColor(C["muted"]))
+        p.drawText(QRectF(x, r.top() + 34, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   fm.elidedText(" · ".join(s for s in (it.kind, it.subtitle) if s), Qt.ElideRight, int(w)))
+        fm = font(9)
+        lines, cur = [], ""
+        for word in it.text.split():
+            test = f"{cur} {word}".strip()
+            if cur and fm.horizontalAdvance(test) > w:
+                lines.append(cur)
+                cur = word
+                if len(lines) == 2:
+                    break
+            else:
+                cur = test
+        if len(lines) == 2:
+            lines[1] = fm.elidedText(lines[1] + " " + cur + " …", Qt.ElideRight, int(w))
+        elif cur:
+            lines.append(cur)
+        p.drawText(QRectF(x, r.top() + 55, w, 36), Qt.AlignLeft | Qt.AlignTop, "\n".join(fm.elidedText(s, Qt.ElideRight, int(w)) for s in lines))
+        fm = font(8.5)
+        p.setPen(QColor(C["faint"]))
+        p.drawText(QRectF(x, r.bottom() - 25, w, 20), Qt.AlignLeft | Qt.AlignVCenter,
+                   fm.elidedText(" ".join(s for s in (it.corner, it.note) if s), Qt.ElideRight, int(w)))
+
     def paint(self, p: QPainter, option, index):
         it: GridItem = index.data(Qt.UserRole)
         if self.list_mode:
             p.save()
             p.setRenderHint(QPainter.Antialiasing)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
-            self._paint_row(p, option, it)
+            (self._paint_result if it.result else self._paint_row)(p, option, it)
             p.restore()
             return
         p.save()
@@ -214,16 +286,17 @@ class CoverDelegate(QStyledItemDelegate):
             f.setPointSizeF(8)
             f.setBold(True)
             p.setFont(f)
-            tw = p.fontMetrics().horizontalAdvance(it.badge) + 12
+            badge = p.fontMetrics().elidedText(it.badge, Qt.ElideRight, CARD_W - 26)
+            tw = p.fontMetrics().horizontalAdvance(badge) + 12
             # Abajo a la derecha, para no tapar el título de la cubierta; arriba si ese sitio lo ocupa el nombre de la fuente
             br = QRectF(cover.left() + 6, cover.top() + 6, tw, 20) if len(it.corner) > 6 else \
                 QRectF(cover.right() - 6 - tw, cover.bottom() - 27, tw, 20)
             p.setPen(Qt.NoPen)
-            bg = {"ok": C["ok"], "muted": C["surface3"]}.get(it.badge_kind, C["accent"])
+            bg = {"ok": C["ok"], "muted": C["surface3"], "warn": C["surface3"]}.get(it.badge_kind, C["accent"])
             p.setBrush(QColor(bg))
             p.drawRoundedRect(br, 6, 6)
-            p.setPen(QColor(C["text"] if it.badge_kind == "muted" else C["on_accent"]))
-            p.drawText(br, Qt.AlignCenter, it.badge)
+            p.setPen(QColor(C["text"] if it.badge_kind in ("muted", "warn") else C["on_accent"]))
+            p.drawText(br, Qt.AlignCenter, badge)
         # Título (2 líneas) y subtítulo
         f = QFont(option.font)
         f.setPointSizeF(9.5)

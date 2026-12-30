@@ -152,7 +152,7 @@ class LibraryPage(QWidget):
                 return False
             if st == "fav" and not w.favorite or st in STATUS_NAMES and w.status != st:
                 return False
-            if st == "missing" and any(f.exists for f in w.files):
+            if st == "missing" and (not w.files or any(f.exists for f in w.files)):
                 return False
             if terms:
                 hay = normalize_name(" ".join([w.title, w.subtitle or "", w.publisher or "", w.isbn or "", *w.tags,

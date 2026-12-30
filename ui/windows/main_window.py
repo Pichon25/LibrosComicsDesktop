@@ -16,7 +16,7 @@ from ui.components.work_panel import WorkPanel
 from ui.styles.manager import apply_theme, current_theme, theme_signals
 
 log = logging.getLogger(__name__)
-SECTIONS = [("home", "Inicio", "home"), ("library", "Mi biblioteca", "library"), ("explore", "Explorar", "explore"),
+SECTIONS = [("home", "Inicio", "home"), ("library", "Mi biblioteca", "library"), ("explore", "Buscador global", "explore"),
             ("sources", "Fuentes", "globe"), ("collections", "Colecciones", "collections"), ("downloads", "Descargas", "download"),
             ("readers", "Lectores", "reader"), ("optimizer", "Optimizador", "optimize"), ("exports", "Exportaciones", "export"),
             ("settings", "Configuración", "settings")]
@@ -185,6 +185,9 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ navegación
     def show_page(self, key: str):
+        key, _, tab = key.partition(":")                  # «sources:found» abre Fuentes en Descubiertas
+        if tab:
+            self.pages[key].show_tab(tab)
         self.nav[key].setChecked(True)
         self.stack.setCurrentWidget(self.pages[key])
         if key not in WITH_PANEL:

@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
+import urllib.parse
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable
@@ -36,6 +38,7 @@ class HttpClient:
         self.retries = retries
         self.backoff = backoff
         self.min_interval = min_interval
+        self.max_bytes = 0                     # tamaño máximo de una descarga (0 = sin límite)
         self._headers = {"User-Agent": USER_AGENT, **(headers or {})}
         self._transport = transport
         self._client: httpx.Client | None = None
@@ -164,6 +167,11 @@ class HttpClient:
             raise SourceEmpty("La fuente devolvió un archivo vacío.")
         return resp.content
 
+    def _check_size(self, n: int | None) -> None:
+        if self.max_bytes and n and n > self.max_bytes:
+            raise SourceError(f"El archivo supera el tamaño máximo de {self.max_bytes // 1024**2} MB. Puedes cambiarlo en "
+                              "Configuración.")
+
     def download(self, url: str, dest: str | Path, progress: Callable[[int, int | None], None] | None = None,
                  cancel_check=None, chunk: int = 64 * 1024) -> int:
         """Descarga ``url`` en ``dest`` a través de ``dest.part``.
@@ -205,6 +213,8 @@ class HttpClient:
                         mode, have = "wb", 0
                     length = resp.headers.get("content-length")
                     total = have + int(length) if length and length.isdigit() else None
+                    refuse_program(resp)
+                    self._check_size(total)
                     done = have
                     with open(part, mode) as fh:
                         for block in resp.iter_bytes(chunk):
@@ -212,6 +222,7 @@ class HttpClient:
                                 cancel_check()
                             fh.write(block)
                             done += len(block)
+                            self._check_size(done)
                             if progress:
                                 progress(done, total)
                     if total is not None and done < total:
@@ -231,6 +242,28 @@ class HttpClient:
             raise SourceEmpty("La fuente devolvió un archivo vacío.")
         os.replace(part, dest)
         return size
+
+
+PROGRAM_EXTS = {".exe", ".msi", ".bat", ".cmd", ".scr", ".pif", ".ps1", ".vbs", ".vbe", ".wsf", ".hta", ".jar", ".dll", ".lnk",
+                ".cpl", ".reg", ".apk", ".dmg", ".pkg", ".sh", ".iso", ".img", ".msix", ".appx", ".url", ".chm"}
+PROGRAM_TYPES = ("application/x-msdownload", "application/x-msdos-program", "application/x-dosexec", "application/vnd.microsoft.portable-executable",
+                 "application/x-msi", "application/java-archive", "application/vnd.android.package-archive", "application/x-sh",
+                 "application/x-bat", "application/hta")
+
+
+def sent_name(resp: httpx.Response) -> str:
+    """Nombre del archivo según el servidor (Content-Disposition) o la dirección final."""
+    m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)", resp.headers.get("content-disposition", ""), re.I)
+    return urllib.parse.unquote(m.group(1).strip() if m else urllib.parse.urlsplit(str(resp.url)).path.rsplit("/", 1)[-1])
+
+
+def is_program(name: str, mime: str = "") -> bool:
+    return any(name.lower().endswith(e) for e in PROGRAM_EXTS) or mime.split(";")[0].strip().lower() in PROGRAM_TYPES
+
+
+def refuse_program(resp: httpx.Response) -> None:
+    if is_program(sent_name(resp), resp.headers.get("content-type", "")):
+        raise SourceError("El servidor envió un programa en lugar de un libro o un cómic. No se ha descargado.")
 
 
 def _retry_after(resp: httpx.Response) -> float | None:

@@ -139,13 +139,15 @@ class Registry(Base):
     def test_builtin(self):
         r = self.ctx.registry
         self.assertEqual(r.load_errors, [])
-        self.assertEqual(len(r.all()), 9)
+        self.assertEqual(len(r.all()), 25)
         for s in r.all():
-            self.assertTrue(s.id and s.name and s.homepage and s.languages and s.capabilities and s.version and s.description
+            self.assertTrue(s.id and s.name and (s.homepage or s.id == "local") and s.languages and s.capabilities and s.version and s.description
                             and s.limitations, s.id)
         self.assertEqual(r.status("wikisource"), "needs_config")
-        self.assertEqual({s.id for s in r.select(availability="loan")}, {"openlibrary"})
-        self.assertEqual({s.id for s in r.select(availability="catalog")}, {"standardebooks"})
+        self.assertEqual({s.id for s in r.select(availability="loan")}, {"openlibrary", "ia_books"})
+        catalog = {s.id for s in r.select(availability="catalog")}
+        self.assertLessEqual({"standardebooks", "applebooks", "gcd", "telegram"}, catalog)
+        self.assertFalse(any(r.get(x).has("download") for x in catalog))
         self.assertIn("peppercarrot", {s.id for s in r.select(content_type="comic", language="es")})
 
     def test_python_plugins_need_permission(self):

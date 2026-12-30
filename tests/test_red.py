@@ -10,6 +10,7 @@ from tests.base import Base
 
 from app.core.jobs import NULL_CONTEXT
 from app.services.covers import load_rgb
+from app.sources.base import SourceError
 
 
 @unittest.skipIf(os.environ.get("LIBROSCOMICS_SKIP_NET"), "sin red")
@@ -125,6 +126,97 @@ class ArchiveComics(Net):
                 self.assertGreater(n, 1)
                 return
         self.fail("ningún cómic descargable por debajo del tamaño máximo")
+
+
+class ArchiveBooks(Net):
+    def test_download_public_domain(self):
+        self.go("ia_books", "becquer legends tales", "", cover=False)
+
+    def test_modern_book_is_not_offered(self):
+        src = self.ctx.registry.get("ia_books")
+        items = src.search_page("", 1, {"fields": {"isbn": "9780061120084"}}).items
+        self.assertTrue(items)
+        self.assertFalse(any(w.downloadable or src.get_formats(w.key) for w in items))
+
+
+class ThirdPartyFiles(Net):
+    """Los archivos están en servidores de cada editorial: alguno puede no responder, así que se prueban varios."""
+
+    def first(self, sid, query, tries=6):
+        src = self.ctx.registry.get(sid)
+        src.set_network(8, 0)
+        errors = []
+        for w in [w for w in src.search_page(query, 1).items if w.downloadable][:tries]:
+            for f in [f for f in src.get_formats(w.key) if (f.size or 0) < self.max_size][:1]:
+                try:
+                    got = self.ctx.works.get(self.fetch(w, f))
+                except SourceError as exc:
+                    errors.append(f"{w.title}: {exc}")
+                    continue
+                print(f"{src.name}: «{got.title}» · {w.extra.get('license')} · {got.main_file.format} · {got.main_file.size} bytes · fallidos antes: {errors}")
+                return got
+        self.fail(f"ninguna descarga: {errors}")
+
+    def test_unglue(self):
+        self.first("unglue", "history")
+
+    def test_open_textbooks(self):
+        self.first("opentextbooks", "math")
+
+
+class Catalogues(Net):
+    """Fuentes que sólo informan o enlazan: dan resultados reales y ninguna ofrece descargas."""
+
+    def check(self, sid, query="", **fields):
+        src = self.ctx.registry.get(sid)
+        items = src.search_page(query, 1, {"fields": fields} if fields else None).items
+        self.assertTrue(items, sid)
+        self.assertFalse(any(w.downloadable for w in items), sid)
+        self.assertTrue(all(w.title and (w.url or "").startswith("https://") for w in items), sid)
+        print(f"{src.name}: {len(items)} · «{items[0].title}» · {items[0].state}")
+
+    def test_apple(self):
+        self.check("applebooks", "quijote")
+
+    def test_cervantes_ignores_accents(self):
+        self.check("cervantes", "leyendas becquer")
+
+    def test_gcd(self):
+        self.check("gcd", series="Asterix", number="3")
+
+    def test_anilist(self):
+        self.check("anilist", "berserk")
+
+    def test_hathitrust(self):
+        self.check("hathitrust", isbn=self.ctx.registry.get("hathitrust").probe)
+
+    def test_lemmy(self):
+        self.check("lemmy", "asimov")
+
+    def test_abretelibro(self):
+        self.check("abretelibro")
+
+    def test_mobileread(self):
+        self.check("mobileread")
+
+    def test_openstax(self):
+        items = self.ctx.registry.get("openstax").search_page("physics", 1).items
+        self.assertTrue(items and any(w.state == "open_license" for w in items))
+
+
+class Discovery(Net):
+    def test_catalogue_is_validated_before_use(self):
+        d = self.ctx.discovery
+        n = len(self.ctx.registry.all())
+        f = d.analyze("https://theanarchistlibrary.org/")
+        self.assertEqual(f.method, "opds")
+        d.add([f])
+        self.assertEqual(len(self.ctx.registry.all()), n)
+        found = d.all("new")[0]
+        ok, text = d.validate(found.id)
+        print(text)
+        self.assertTrue(ok, text)
+        self.assertEqual(len(self.ctx.registry.all()), n + 1)
 
 
 class Wikisource(Net):

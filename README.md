@@ -22,7 +22,7 @@ Una aplicación de escritorio en español que funciona sin cuenta y, salvo para 
 - **Metadatos**: lee y escribe `ComicInfo.xml`, lee y edita los de EPUB, y permite elegir, recortar o cambiar portadas.
 - **Duplicados**: señala copias exactas, posibles ediciones y la misma obra en dos formatos. Nunca borra nada sola.
 - **Lectores** de cómic, EPUB y PDF que recuerdan la página, los marcadores y los ajustes.
-- **Nueve fuentes** de obras libres, y las que tú añadas.
+- **Buscador global** en 24 fuentes de internet y en tu biblioteca. Indica si cada obra se descarga, se compra, se presta o está sin verificar.
 - **Optimizador para Kobo** con comparación antes y después.
 - **Exportación** por lotes con vista previa de las carpetas antes de empezar.
 
@@ -33,6 +33,8 @@ código, pero no comparte datos y las dos se pueden usar a la vez. Detalles en
 ## Capturas
 
 Hechas con una biblioteca inventada.
+
+![Buscador global](docs/capturas/explorar.png)
 
 | Mi biblioteca | Colecciones |
 |---|---|
@@ -90,7 +92,7 @@ py -3 -m venv .venv
    autor) y podrás corregirlo antes de añadirlo. Puedes copiar los archivos o dejarlos donde están.
 2. **Organiza**: selecciona varias obras para agruparlas en series, sagas o colecciones. Agrupar sólo cambia la ficha.
 3. **Lee**: doble clic en una portada. *Inicio* te ofrece seguir donde lo dejaste.
-4. **Descubre**: busca en *Explorar* y filtra por idioma, tipo y disponibilidad. Las descargas entran solas en la biblioteca.
+4. **Descubre**: busca en *Buscador global* y filtra por idioma, tipo de fuente y disponibilidad. Las descargas entran solas en la biblioteca.
 5. **Exporta**: elige obras y formato, revisa la vista previa y pulsa exportar.
 
 ## Dónde se guardan tus datos
@@ -139,24 +141,40 @@ izquierda a derecha o al revés; ajuste, zoom, giro, miniaturas y marcadores.
 
 ## Fuentes
 
-| Fuente | Contenido | Idiomas | Qué permite |
-|---|---|---|---|
-| [Project Gutenberg](https://www.gutenberg.org) | Libros | es, en, fr y otros | Descarga |
-| [textos.info](https://www.textos.info) | Libros | es | Descarga |
-| [Wikisource](https://wikisource.org) | Libros | es, en y otros | Descarga. **Requiere configurar un contacto** |
-| [Open Library](https://openlibrary.org) | Libros | es, en y otros | Descarga del dominio público digitalizado. Los préstamos se abren en su web |
-| [Standard Ebooks](https://standardebooks.org) | Libros | en | Catálogo. Se descarga desde su web |
-| [Ebooks libres et gratuits](https://www.ebooksgratuits.com) | Libros | fr | Descarga (uso no comercial) |
-| [Aozora Bunko](https://www.aozora.gr.jp) | Libros | ja | Descarga |
-| [Internet Archive](https://archive.org/details/comics) | Cómics anteriores a 1931 | sobre todo en | Descarga |
-| [Pepper&Carrot](https://www.peppercarrot.com) | Cómic libre (CC BY 4.0) | es, en y otros | Descarga |
+*Buscador global* consulta a la vez las fuentes activas. Se puede buscar por título, autor, ISBN, editorial, serie,
+colección, tomo, número, año y género. Cada fuente recibe sólo los campos que entiende y la aplicación dice cuáles se
+han saltado.
 
-- **Cómics en español**: hoy la única fuente incluida con cómics descargables en español de forma segura es
-  Pepper&Carrot. El resto del cómic libre disponible está sobre todo en inglés.
-- **Wikisource** pide que los programas se identifiquen con un correo o una web de contacto. Lo escribes tú en
-  *Fuentes → Wikisource → Configurar…* y sólo se envía a Wikimedia.
-- **Préstamos**: se muestran como préstamos, con enlace a la web oficial. No se descargan.
+| Tipo | Fuentes | Descarga desde la aplicación |
+|---|---|---|
+| Bibliotecas | Project Gutenberg, textos.info, Wikisource (1), Ebooks libres et gratuits, Aozora Bunko, Internet Archive (libros y cómics), Open Library | Sólo dominio público o licencia libre |
+| Bibliotecas, en su web | Standard Ebooks, Biblioteca Virtual Miguel de Cervantes, Europeana (2), HathiTrust (sólo por ISBN) | No |
+| Repositorios | Unglue.it, Open Textbook Library, OpenStax, Pepper&Carrot | Sí, con licencia abierta |
+| Tiendas | Apple Books, Google Books (2) | No: se compra en la tienda |
+| Catálogos | Grand Comics Database, AniList | No: sólo fichas |
+| Comunidades | Lemmy, Ábrete libro, MobileRead | No: se lee la publicación y se comprueban sus enlaces |
+| Telegram | Los canales públicos que tú añadas | No: igual que las comunidades |
+
+(1) Pide un correo o una web de contacto, que sólo se envía a Wikimedia. (2) Pide una clave gratuita tuya. Se escriben
+en *Configuración → Fuentes de búsqueda* y las claves se guardan cifradas con Windows.
+
+**Qué significa cada estado**
+
+| Estado | Botón de descarga |
+|---|:-:|
+| Descarga gratuita autorizada · Dominio público · Licencia abierta | Sí |
+| Acceso gratuito limitado (préstamo o vista previa) · Disponible en tienda · Enlace externo · Sólo ficha | No |
+| Pendiente de verificar (foros, Telegram y obras sin licencia clara) · No disponible | No |
+
+- **Otras webs**: Amazon, Casa del Libro, Fnac, Kobo y otras no ofrecen acceso a programas. *Buscar en otras webs* las
+  abre en tu navegador. El estudio completo está en [docs/FUENTES_INVESTIGADAS.md](docs/FUENTES_INVESTIGADAS.md).
+- **Fuentes descubiertas**: busca catálogos y comunidades nuevos. No se usan hasta que los validas.
+- **Cómics en español**: hoy la única fuente incluida con cómics descargables en español de forma segura es Pepper&Carrot.
 - El **dominio público** depende del país. Comprueba las normas del tuyo.
+
+**Seguridad**: se respeta `robots.txt` en foros y Telegram, se avisa de enlaces rotos o que llevan a otro sitio, y cada
+archivo descargado se examina antes de entrar en la biblioteca. Se rechazan los programas, los comprimidos que los
+contienen y lo que supere el tamaño máximo. Nada de lo descargado se ejecuta. No es un antivirus.
 
 ## Plugins
 
@@ -207,7 +225,8 @@ El ejecutable **no está firmado**. En equipos con *Control inteligente de aplic
 usa `iniciar.bat`.
 
 La versión 1.0.0 se ha compilado y probado en Windows 11 con ese
-control desactivado, también fuera de la carpeta del proyecto y sin Python en la ruta. No se ha probado en un Windows
+control desactivado, también fuera de la carpeta del proyecto y sin Python en la ruta. De la 1.1.0 se ha compilado la
+carpeta y ha pasado el autodiagnóstico. No se ha probado en un Windows
 recién instalado.
 
 ## Limitaciones
@@ -218,6 +237,9 @@ recién instalado.
 - MOBI y AZW3 no son compatibles.
 - El catálogo de cómics de Internet Archive es pequeño a propósito: sólo incluye obras anteriores a 1931 marcadas como
   dominio público, y está sobre todo en inglés.
+- Google Books sólo se ha probado con respuestas simuladas, porque su servicio exige una clave. Europeana se ha probado
+  con su clave pública de demostración.
+- La aplicación no puede saber si lo que se comparte en un foro o canal está autorizado: lo deja sin descarga.
 - Las fuentes dependen de webs ajenas y pueden cambiar o dejar de responder. *Fuentes → Comprobar* muestra su estado.
 - La interfaz sólo está en español.
 
@@ -233,15 +255,15 @@ reales; para omitirla define `LIBROSCOMICS_SKIP_NET=1`. Otras comprobaciones: `t
 cortados y contraste) y `tools/epubcheck.py` (valida los EPUB con
 [EPUBCheck](https://www.w3.org/publishing/epubcheck/); necesita Java).
 
-**Estado de la versión 1.0.0** (30 de diciembre de 2026, Windows 11, Python 3.14):
+**Estado de la versión 1.1.0** (30 de diciembre de 2026, Windows 11, Python 3.14):
 
 | Comprobación | Resultado |
 |---|---|
-| Pruebas sin red | 102 correctas |
-| Pruebas con las fuentes reales | 9 correctas; Wikisource, omitida porque requiere configurar un contacto |
-| EPUBCheck 5.4.0 sobre EPUB y KEPUB exportados | 6 de 6 sin errores ni avisos |
-| Auditoría visual, 36 pantallas por tema | Sin incidencias |
+| Pruebas sin red | 141 correctas |
+| Pruebas con las fuentes reales | 23 correctas; Wikisource, omitida porque requiere configurar un contacto |
+| Auditoría visual, 42 pantallas por tema | Sin incidencias |
 | Autodiagnóstico del EXE | Correcto |
+| EPUBCheck 5.4.0 | No se ha repetido: la exportación no ha cambiado desde la 1.0.0 (6 de 6 sin errores) |
 
 ## Licencia
 

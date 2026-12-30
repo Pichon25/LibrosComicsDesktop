@@ -79,8 +79,8 @@ class DownloadsPage(QWidget):
                                  "Vacía la lista. Las obras siguen en la biblioteca"))
             self.dl.addLayout(bar)
         else:
-            self.dl.addWidget(EmptyState("download", "Sin descargas", "Busca en Explorar una obra de dominio público o de licencia libre.",
-                                         "Explorar", lambda: self.ui.navigate.emit("explore")))
+            self.dl.addWidget(EmptyState("download", "Sin descargas", "Busca en el Buscador global una obra de dominio público o de licencia libre.",
+                                         "Abrir el buscador", lambda: self.ui.navigate.emit("explore")))
         for r in rows:
             c = Card(margins=(14, 10, 12, 10), spacing=4)
             top = QHBoxLayout()
