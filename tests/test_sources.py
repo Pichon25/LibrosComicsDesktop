@@ -208,5 +208,21 @@ class Registry(Base):
             self.download("l.epub", ACCESS_BORROW)
 
 
+class BrokenFeeds(Base):
+    """Errores reales vistos en catálogos públicos."""
+
+    def test_bare_ampersand_and_control_characters(self):
+        from app.sources.opds import parse_xml
+        r = parse_xml('<a><b href="x?a=1&b=2">Tom & Jerry\x03 &amp; &#241;</b></a>')
+        self.assertEqual(r[0].text, "Tom & Jerry & ñ")
+        self.assertEqual(r[0].get("href"), "x?a=1&b=2")
+
+    def test_search_template_without_question_mark(self):
+        from app.sources.opds import FeedSource
+        s = FeedSource()
+        s.search_template = "https://ejemplo.test/busqueda.atom&query={searchTerms}"
+        self.assertEqual(s._search_url("año"), "https://ejemplo.test/busqueda.atom?query=a%C3%B1o")
+
+
 if __name__ == "__main__":
     unittest.main()

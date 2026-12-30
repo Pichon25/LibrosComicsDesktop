@@ -51,11 +51,19 @@ def strip_html(s: str | None) -> str | None:
     return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t]+", " ", s)).strip() or None
 
 
+_BAD_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_BARE_AMP = re.compile(r"&(?!#\d+;|#x[0-9a-fA-F]+;|[A-Za-z]\w*;)")
+
+
 def parse_xml(text: str) -> ET.Element:
     if "<!ENTITY" in text[:20_000]:
         raise SourceError("El catálogo contiene entidades XML no permitidas.")
+    text = _BAD_CHARS.sub("", text.strip())
     try:
-        return ET.fromstring(text.strip().encode("utf-8"))
+        try:
+            return ET.fromstring(text.encode("utf-8"))
+        except ET.ParseError:                            # «&» sin escapar, frecuente en títulos y direcciones
+            return ET.fromstring(_BARE_AMP.sub("&amp;", text).encode("utf-8"))
     except ET.ParseError as exc:
         raise SourceError(f"El catálogo no es un XML válido: {exc}") from exc
 
@@ -297,6 +305,8 @@ class FeedSource(Source):
                     best = next((u for u in urls if "atom" in u.get("type", "")), None)
                     link = urllib.parse.urljoin(link, best.get("template", "")) if best is not None else None
                 tpl = link or ""
+            if "?" not in tpl:                           # plantillas mal escritas: «busqueda.atom&query={searchTerms}»
+                tpl = tpl.replace("&", "?", 1)
             self._template = tpl
         if not self._template:
             return None

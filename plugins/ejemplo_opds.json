@@ -1,0 +1,10 @@
+{
+  "id": "mi_catalogo",
+  "name": "Mi catálogo OPDS",
+  "type": "opds",
+  "url": "https://ejemplo.org/opds",
+  "languages": ["es"],
+  "content_types": ["book", "comic"],
+  "license": "open",
+  "description": "Cambia «url» por la dirección del catálogo que quieras añadir."
+}

@@ -1,0 +1,15 @@
+# EJEMPLO de índice propio (archivo de datos: no ejecuta nada).
+# Cópialo en %LOCALAPPDATA%\LibrosComicsDesktop\plugins con otro nombre, o añádelo en Fuentes > Añadir fuente.
+# Explicación de cada campo: docs/FUENTES.md
+name: Mis lecturas recomendadas
+items:
+  - title: Don Quijote
+    author: Miguel de Cervantes Saavedra
+    language: es
+    year: "1605"
+    subjects: [Novela, Clásicos]
+    url: https://www.gutenberg.org/ebooks/2000
+    access: public
+    files:
+      - url: https://www.gutenberg.org/ebooks/2000.epub3.images
+        type: application/epub+zip

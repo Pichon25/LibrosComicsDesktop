@@ -66,6 +66,10 @@ class Export(Base):
         self.assertEqual([f.name for f in rep.files], ["Saga A - Tomo 01 (1-3).cbz", "Saga A - Tomo 02 (4).cbz"])
         self.assertEqual([len(open_pages(f)) for f in rep.files], [6, 2])
 
+    def test_rejects_formats_it_cannot_write(self):
+        with self.assertRaises(ValueError):
+            self.ctx.exporter.plan(self.comics(1), ExportOptions(self.out, comic_format="epub"))
+
     def test_comic_pdf(self):
         rep, _i = self.run_(self.comics(1, 4), comic_format="pdf")
         self.assertEqual(inspect_pdf(rep.files[0]).pages, 4)

@@ -115,6 +115,8 @@ class ExportService:
         return files[0] if files else None
 
     def plan(self, works: list[Work], opt: ExportOptions) -> list[PlanItem]:
+        if opt.comic_format not in COMIC_OUT or opt.book_format not in BOOK_OUT:
+            raise ValueError("Los cómics se exportan a CBZ o PDF, y los libros a EPUB, KEPUB o PDF.")
         root = Path(safe_filename(opt.root, 80)) if opt.root.strip() else Path()
         comics, books = [w for w in works if w.is_comic], [w for w in works if not w.is_comic]
         out: list[PlanItem] = []

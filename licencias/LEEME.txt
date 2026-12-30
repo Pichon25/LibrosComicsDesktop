@@ -1,0 +1,7 @@
+Licencias de los componentes de terceros que incluye Libros & Cómics Desktop.
+
+Qt y PySide6 se usan bajo la licencia LGPL-3.0 (lgpl-3.0.txt, que complementa a gpl-3.0.txt). Se distribuyen sin
+modificar, como bibliotecas DLL separadas dentro de «_internal\PySide6» que se pueden sustituir por otras compatibles.
+Código fuente: https://download.qt.io/official_releases/QtForPython/ y https://download.qt.io/official_releases/qt/
+
+El resto (Pillow, OpenCV, NumPy, httpx, PyYAML, Python y otros) está en la carpeta de cada componente del ejecutable.
