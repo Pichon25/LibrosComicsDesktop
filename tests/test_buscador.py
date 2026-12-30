@@ -439,6 +439,19 @@ class Discover(Base):
         self.assertTrue(self.ctx.registry.usable(f.source_id))
         self.assertEqual([u["id"] for u in self.ctx.source_state.user_sources()], [f.source_id])
 
+    def test_downloads_need_a_license_on_each_work(self):
+        from app.sources.base import ACCESS_OPEN as O, ACCESS_PENDING as P, ACCESS_PUBLIC as D
+        from app.sources.declarative import build_source, declared_access
+        for text, want in {None: P, "": P, "© 2020 Ana": P, "All rights reserved": P, "Not in the public domain": P, "CC BY-NC 4.0": O, "Public domain in the USA": D,
+                           "https://creativecommons.org/licenses/by/4.0/": O, "https://creativecommons.org/publicdomain/zero/1.0/": D, "Dominio público": D, "Creative Commons": O}.items():
+            self.assertEqual(declared_access(text), want, text)
+        e = ('<entry><title>{t}</title><id>{t}</id>{r}<link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/{t}.epub"/></entry>')
+        feed = ('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/"><title>C</title>' + e.format(t="A", r="<rights>CC BY-SA 4.0</rights>") +
+                e.format(t="B", r="") + "</feed>")
+        s = build_source({"name": "X", "type": "opds", "url": "https://x.test/opds", "license": "declared"}, transport=mock({"x.test": feed}))
+        a, b = s.search_page("").items
+        self.assertEqual((a.state, len(a.extra["formats"]), b.state, b.extra["formats"], b.downloadable), ("open_license", 1, "pending", [], False))
+
     def test_failed_validation_activates_nothing(self):
         from app.services.discovery import Found
         self.use({"roto.test": 404})

@@ -259,7 +259,7 @@ cortados y contraste) y `tools/epubcheck.py` (valida los EPUB con
 
 | Comprobación | Resultado |
 |---|---|
-| Pruebas sin red | 141 correctas |
+| Pruebas sin red | 142 correctas |
 | Pruebas con las fuentes reales | 23 correctas; Wikisource, omitida porque requiere configurar un contacto |
 | Auditoría visual, 42 pantallas por tema | Sin incidencias |
 | Autodiagnóstico del EXE | Correcto |

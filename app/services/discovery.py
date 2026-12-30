@@ -120,7 +120,7 @@ class Discovery:
                 continue
             free, opds = "open" in (md.get("kind") or []), "opds" in (cat.get("type") or "") or "atom" in (cat.get("type") or "")
             langs = [l[:2] for l in md.get("supportedLanguages") or []]
-            spec = {"name": title, "type": "opds", "url": url, "license": "open" if free else "external", "languages": langs or ["en"],
+            spec = {"name": title, "type": "opds", "url": url, "license": "declared" if free else "external", "languages": langs or ["en"],
                     "description": md.get("description") or f"Catálogo de {title}."} if opds else None
             note = md.get("description") or ""
             note = f"{'Acceso abierto.' if free else 'Biblioteca con préstamo o carné.'} {note}".strip()
@@ -199,8 +199,8 @@ class Discovery:
 
     @staticmethod
     def _feed(url: str, title: str, kind: str, method: str, note: str) -> Found:
-        # Lo que se descubre se trata como «externo»: sólo se activan descargas si el usuario edita la fuente
-        lic = "external"
+        # Descubrir una web no autoriza a descargar: en un catálogo decide la licencia de cada obra; en un foro, nunca
+        lic = "declared" if method == "opds" else "external"
         return Found(url, title, kind, method, "Añadida por ti", note, {"name": title, "type": method, "url": url, "license": lic, "languages": ["es"], "description": note or f"Descubierta en {url}"})
 
     # ------------------------------------------------------------------ validación

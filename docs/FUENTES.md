@@ -31,7 +31,7 @@ En [`plugins/`](../plugins) hay un ejemplo de cada tipo.
 | `id` | No | Identificador único: minúsculas, números, `-` y `_`. Si falta, se deduce del nombre |
 | `languages` | No | Códigos como `es`, `en`, `fr`, `ja`. Por defecto, `es` |
 | `content_types` | No | `book`, `comic`, `graphic_novel`, `integral`, `collection`. Por defecto, `book` |
-| `license` | No | `public_domain`, `open` (por defecto) o `external` (sólo enlaces a la web oficial, sin descargas) |
+| `license` | No | `public_domain`, `open` (por defecto), `declared` (sólo se descarga lo que declara dominio público o licencia Creative Commons) o `external` (sólo enlaces a la web oficial, sin descargas) |
 | `start` | No | Lista que se muestra cuando no hay búsqueda |
 | `search` | No | Dirección de búsqueda con `{searchTerms}`. Si falta, se intenta leer del catálogo OPDS |
 | `homepage`, `description`, `author`, `version`, `limitations` | No | Información para la pantalla *Fuentes* |

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import yaml
 
-from app.sources.base import (ACCESS_BORROW, ACCESS_EXTERNAL, ACCESS_NONE, ACCESS_OPEN, ACCESS_PUBLIC, CAP_CATALOG,
+from app.sources.base import (ACCESS_BORROW, ACCESS_EXTERNAL, ACCESS_NONE, ACCESS_OPEN, ACCESS_PENDING, ACCESS_PUBLIC, CAP_CATALOG,
                               CAP_DOWNLOAD, CAP_EXTERNAL, CAP_PUBLIC_DOMAIN, CONTENT_TYPES, CT_BOOK, CT_COMIC, BookFormat,
                               SearchPage, Source, SourceConfigError, SourceEmpty, SourceWork)
 from app.sources.opds import RANK, FeedSource, file_type, web_url
@@ -29,7 +29,18 @@ TYPES = {"opds": "Catálogo OPDS", "feed": "Canal RSS o Atom", "index": "Índice
 KNOWN = {"id", "name", "type", "url", "path", "homepage", "languages", "content_types", "description", "version",
          "limitations", "license", "start", "search", "author"}
 LICENSES = {"public_domain": "Dominio público", "open": "Licencia libre o distribución autorizada",
+            "declared": "Sólo se descargan las obras que declaran una licencia libre o dominio público",
             "external": "Sólo enlaces a la web oficial"}
+FREE_LICENSE = re.compile(r"(?i)creativecommons\.org/(?:licenses|publicdomain)/|creative commons|\bcc[ -]?(?:0|by|zero)\b")
+PUBLIC_DOMAIN = re.compile(r"(?i)public domain|dominio p[úu]blico|domaine public|gemeinfrei|\bcc[ -]?(?:0|zero)\b|/publicdomain/")
+NOT_FREE = re.compile(r"(?i)\b(?:not|no|isn't|nicht|pas|non)\b[^.]{0,30}(?:public domain|dominio p|domaine public|gemeinfrei|creative commons)|all rights reserved|todos los derechos")
+
+
+def declared_access(text: str | None) -> str:
+    """Disponibilidad según el texto de licencia de una obra. Si no dice nada claro, queda pendiente de verificar."""
+    if not text or NOT_FREE.search(text):
+        return ACCESS_PENDING
+    return ACCESS_PUBLIC if PUBLIC_DOMAIN.search(text) else ACCESS_OPEN if FREE_LICENSE.search(text) else ACCESS_PENDING
 MAX_INDEX = 20 * 1024 * 1024
 MAX_ITEMS = 50_000
 PAGE = 48
@@ -139,7 +150,7 @@ class _Declared(Source):
         self.access_method = TYPES[spec["type"]]
         self.terms_note = LICENSES[spec["license"]] + " (según quien configuró la fuente)."
         self.capabilities = {"public_domain": (CAP_CATALOG, CAP_DOWNLOAD, CAP_PUBLIC_DOMAIN), "open": (CAP_CATALOG, CAP_DOWNLOAD),
-                             "external": (CAP_CATALOG, CAP_EXTERNAL)}[spec["license"]]
+                             "declared": (CAP_CATALOG, CAP_DOWNLOAD, CAP_EXTERNAL), "external": (CAP_CATALOG, CAP_EXTERNAL)}[spec["license"]]
         super().__init__(transport)
 
     def _access(self, declared: str | None, has_files: bool, url: str | None) -> str:
@@ -147,6 +158,8 @@ class _Declared(Source):
             has_files = False
         if declared == "borrowable":
             return ACCESS_BORROW
+        if has_files and self.spec["license"] == "declared":
+            return {"public": ACCESS_PUBLIC, "open": ACCESS_OPEN}.get(declared or "", ACCESS_PENDING)
         if has_files:
             return ACCESS_PUBLIC if declared == "public" or self.spec["license"] == "public_domain" else ACCESS_OPEN
         return ACCESS_EXTERNAL if url else ACCESS_NONE
@@ -172,6 +185,9 @@ class DeclaredFeed(_Declared, FeedSource):
         w = super()._finish(w, links)
         if self.spec["license"] == "external" and w.extra["formats"]:
             w.extra.update(formats=[], access=ACCESS_EXTERNAL if w.url else ACCESS_NONE)
+        elif self.spec["license"] == "declared" and w.extra["formats"]:
+            access = declared_access(w.extra.get("license"))
+            w.extra.update(access=access, formats=[] if access == ACCESS_PENDING else w.extra["formats"])
         return w
 
 
